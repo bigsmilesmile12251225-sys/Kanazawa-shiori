@@ -148,6 +148,64 @@
     return `2人の貯金 ${U.yen(sv.amount)}${who}を${name(sv.receiver)}が受け取り済み → ${name(o)}が出した ${U.yen(Math.round(sv.put[o]))} を差し引き`;
   }
 
+  // スマホで見やすい精算の画像(しおりのスマホ画像と同じ幅390px・縦長)
+  function imageHtml() {
+    const lines = M.lines();
+    const r = M.calc(lines);
+    const ans = answer(r);
+    const kv = (k, v, cls) => `<div class="ss-kv"><span>${k}</span><b class="${cls || ''}">${v}</b></div>`;
+    const person = (p) => {
+      const adj = Math.round(r.savings.adj[p]);
+      const diff = Math.round(r.paid[p] - r.owe[p] + r.savings.adj[p]);
+      return `
+        <div class="ss-person">
+          <div class="ss-person-name">👤 ${U.esc(name(p))}</div>
+          ${kv('払った額', U.yen(r.paid[p]))}
+          ${kv('負担する額', U.yen(Math.round(r.owe[p])))}
+          ${adj ? kv('貯金分', `${adj > 0 ? '+' : ''}${U.yen(adj)}`) : ''}
+          ${kv('差額', `${diff > 0 ? '+' : ''}${U.yen(diff)}`, diff < 0 ? 'ss-minus' : 'ss-plus')}
+        </div>`;
+    };
+    const row = (l) => {
+      const a = U.toNum(l.amount);
+      const who = !l.payer ? '<span class="ss-warn">払った人が未設定(計算に入っていません)</span>'
+        : l.payer === 'each' ? '各自で支払い(精算に含めない)'
+          : `${U.esc(name(l.payer))}が支払い ・ ${U.esc(shareLabel(l.share))}${l.share === 'both' ? `(1人 ${U.yen(Math.round(a / 2))})` : ''}`;
+      return `
+        <div class="ss-row">
+          <div class="ss-row-main"><span class="ss-row-title">${U.esc(l.title)}</span><b class="ss-row-amount">${U.yen(a)}</b></div>
+          <div class="ss-row-sub">${who}</div>
+        </div>`;
+    };
+    const sections = SECTIONS.map((sec) => {
+      const ls = lines.filter((l) => l.section === sec.key && U.toNum(l.amount));
+      if (!ls.length) return '';
+      const sub = ls.reduce((s, l) => s + U.toNum(l.amount), 0);
+      return `
+        <div class="ss-sec">
+          <div class="ss-sec-head"><span>${sec.icon} ${sec.label}</span><span>${U.yen(sub)}</span></div>
+          ${ls.map(row).join('')}
+        </div>`;
+    }).join('');
+    const sv = savingsText(r.savings);
+    return `
+      <div class="ss-answer">
+        ${st().done ? '<div class="ss-done">✅ 精算済み</div>' : ''}
+        <div class="ss-answer-text">${U.esc(ans.text)}</div>
+        ${ans.amount ? `<div class="ss-answer-amount">${U.yen(ans.amount)}</div>` : ''}
+      </div>
+      <div class="ss-people">${person('me')}${person('wife')}</div>
+      <div class="ss-note">合計 ${U.yen(r.total)}(共通分 ${U.yen(r.byShare.both)} / ${U.esc(name('me'))}個人 ${U.yen(r.byShare.me)} / ${U.esc(name('wife'))}個人 ${U.yen(r.byShare.wife)}${r.each ? ` / 各自 ${U.yen(r.each)}` : ''})</div>
+      ${sv ? `<div class="ss-note">🐷 ${U.esc(sv)}</div>` : ''}
+      <h2 class="sh-h2" style="margin-top:20px"><span class="sh-h2-icon">🧾</span>費用の内訳</h2>
+      ${sections || '<p class="sh-muted">費用はまだありません</p>'}`;
+  }
+
+  function makeImage() {
+    const sh = App.modules.shiori;
+    sh.makePhoneImages([{ name: '精算', key: 'settle', html: sh.phoneHtml('精算', imageHtml(), 'おつかれさまでした') }], 'seisan');
+  }
+
   function openSavings() {
     const s = st().savings;
     App.openForm({
@@ -291,7 +349,8 @@
         <div class="ic-foot">
           <label class="check-big"><input type="checkbox" data-act="done"${st().done ? ' checked' : ''}>精算済み</label>
           <span class="spacer"></span>
-          <button type="button" class="btn btn-small btn-ai" data-act="share">📤 結果を送る</button>
+          <button type="button" class="btn btn-small btn-ai" data-act="image">🖼 画像で送る</button>
+          <button type="button" class="btn btn-small" data-act="share">📤 文章で送る</button>
         </div>
       </section>
       <section class="card settle-savings">
@@ -347,6 +406,7 @@
       const act = b.dataset.act;
       if (act === 'add') openEdit(null, b.dataset.section);
       if (act === 'savings') openSavings();
+      if (act === 'image') makeImage();
       if (act === 'edit') openEdit(b.dataset.id);
       if (act === 'src-edit') App.modules[b.dataset.mod].edit(b.dataset.id);
       if (act === 'del') {

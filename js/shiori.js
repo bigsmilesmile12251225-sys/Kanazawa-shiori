@@ -409,12 +409,12 @@
     if (text) document.getElementById('busy-text').textContent = text;
   };
 
-  function phoneHtml(pageName, html) {
+  function phoneHtml(pageName, html, foot) {
     return `
       <div class="shiori phone">
         <div class="ph-head"><span class="ph-title">${U.esc(title())}</span>${pageName ? `<span class="ph-page">${U.esc(pageName)}</span>` : ''}</div>
         ${html}
-        <div class="ph-foot">― よい旅を ―</div>
+        <div class="ph-foot">― ${U.esc(foot || 'よい旅を')} ―</div>
       </div>`;
   }
 
@@ -442,12 +442,19 @@
   async function makeImages(split) {
     const pages = M.pages('phone');
     if (!pages.length) return alert('出力する項目を選んでください');
+    const jobs = split
+      ? pages.map((p) => ({ name: p.name, key: p.key, html: phoneHtml(p.name, p.html) }))
+      : [{ name: 'しおり(まとめ)', key: 'all', html: phoneHtml('', pages.map((p) => `<div class="ph-page-block">${p.html}</div>`).join('')) }];
+    return M.makePhoneImages(jobs, 'shiori');
+  }
+
+  // スマホ用画像を作って一覧で見せる(精算タブからも使う)
+  // jobs: [{ name, key, html }](html は phoneHtml で包んだもの)
+  M.phoneHtml = (pageName, html, foot) => phoneHtml(pageName, html, foot);
+  M.makePhoneImages = async (jobs, prefix) => {
     busy('画像を準備しています…');
     try {
       const html2canvas = await loadHtml2canvas();
-      const jobs = split
-        ? pages.map((p) => ({ name: p.name, key: p.key, html: phoneHtml(p.name, p.html) }))
-        : [{ name: 'しおり(まとめ)', key: 'all', html: phoneHtml('', pages.map((p) => `<div class="ph-page-block">${p.html}</div>`).join('')) }];
       const results = [];
       for (let i = 0; i < jobs.length; i++) {
         busy(`画像を作成しています… ${i + 1} / ${jobs.length}`);
@@ -456,7 +463,7 @@
           name: jobs[i].name,
           blob,
           url: URL.createObjectURL(blob),
-          filename: `shiori-${String(i + 1).padStart(2, '0')}-${jobs[i].key}.png`,
+          filename: `${prefix}-${String(i + 1).padStart(2, '0')}-${jobs[i].key}.png`,
         });
       }
       busy('');
@@ -467,7 +474,7 @@
       document.getElementById('capture-area').innerHTML = '';
       alert(err.message || '画像の作成に失敗しました');
     }
-  }
+  };
 
   const toFile = (r) => new File([r.blob], r.filename, { type: 'image/png' });
   const canShare = (files) => !!(navigator.canShare && navigator.canShare({ files }));
