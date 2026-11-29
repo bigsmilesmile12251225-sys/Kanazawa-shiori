@@ -415,6 +415,28 @@
 .phone .sh-pack { display: block; }
 .phone .sh-pack-col + .sh-pack-col { margin-top: 12px; }
 .phone .sh-k { width: 6.5em; }
+/* 精算の画像(スマホ用・精算タブから作る) */
+.ss-answer { background: #f8e9e7; border-radius: 12px; padding: 14px 16px; text-align: center; color: #7c2329; }
+.ss-done { display: inline-block; background: #eaf2e3; color: #4f7a3a; border-radius: 999px; padding: 2px 12px; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.ss-answer-text { font-family: var(--font-mincho); font-size: 20px; font-weight: 700; }
+.ss-answer-amount { font-family: var(--font-mincho); font-size: 34px; font-weight: 700; line-height: 1.3; }
+.ss-people { display: flex; gap: 10px; margin-top: 12px; }
+.ss-person { flex: 1; min-width: 0; background: #fff; border: 1px solid var(--s-line); border-radius: 10px; padding: 8px 10px; }
+.ss-person-name { font-weight: 700; margin-bottom: 4px; }
+.ss-kv { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; padding: 2px 0; color: var(--s-ink-2); }
+.ss-kv b { color: var(--s-ink); white-space: nowrap; }
+.ss-kv b.ss-plus { color: #1f3d66; }
+.ss-kv b.ss-minus { color: #9a2e33; }
+.ss-note { font-size: 13px; color: var(--s-ink-2); margin-top: 8px; }
+.ss-sec { background: #fff; border: 1px solid var(--s-line); border-radius: 10px; margin-top: 10px; overflow: hidden; }
+.ss-sec-head { display: flex; justify-content: space-between; background: var(--s-kin-pale); padding: 6px 12px; font-weight: 700; font-size: 14px; }
+.ss-row { padding: 7px 12px; border-top: 1px dotted var(--s-line); }
+.ss-row:first-of-type { border-top: 0; }
+.ss-row-main { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.ss-row-title { font-size: 14px; font-weight: 600; min-width: 0; word-break: break-word; }
+.ss-row-amount { font-size: 15px; white-space: nowrap; color: #1f3d66; }
+.ss-row-sub { font-size: 12px; color: var(--s-ink-3); margin-top: 1px; }
+.ss-warn { color: #8a5a00; font-weight: 700; }
 /* html2canvas は tabular-nums を正しく描けず数字の間が空くため、画像では無効にする */
 .shiori.phone * { font-variant-numeric: normal; }
 
