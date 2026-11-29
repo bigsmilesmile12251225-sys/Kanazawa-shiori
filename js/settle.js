@@ -54,7 +54,25 @@
     return lines;
   };
 
-  // 払った額・負担する額・貸し借り(balance > 0 なら 妻 → 自分 へ払う)
+  const other = (p) => (p === 'me' ? 'wife' : 'me');
+
+  // 2人の貯金: それぞれが出した額と、受け取った人
+  M.savings = () => {
+    const s = st().savings;
+    const put = s.split === 'custom'
+      ? { me: U.toNum(s.me), wife: U.toNum(s.wife) }
+      : { me: U.toNum(s.amount) / 2, wife: U.toNum(s.amount) / 2 };
+    const amount = put.me + put.wife;
+    // 受け取った人は、相手が出した分をすでにもらったことになる
+    const adj = { me: 0, wife: 0 };
+    if (amount && s.receiver) {
+      adj[s.receiver] = -put[other(s.receiver)];
+      adj[other(s.receiver)] = put[other(s.receiver)];
+    }
+    return { amount, put, receiver: s.receiver, adj };
+  };
+
+  // 払った額・負担する額・貸し借り(balance > 0 なら 妻 → 自分 へ払う)。貯金の受け取りも差し引く
   M.calc = (lines) => {
     const r = { total: 0, paid: { me: 0, wife: 0 }, owe: { me: 0, wife: 0 }, byShare: { both: 0, me: 0, wife: 0 }, noPayer: 0, noAmount: 0 };
     lines.forEach((l) => {
@@ -71,13 +89,14 @@
         r.owe[l.share] += a;
       }
     });
-    r.balance = Math.round(r.paid.me - r.owe.me); // 1円未満は四捨五入
+    r.savings = M.savings();
+    r.balance = Math.round(r.paid.me - r.owe.me + r.savings.adj.me); // 1円未満は四捨五入
     return r;
   };
 
   // 「妻 → 自分 へ 12,345円」(表示は呼び名)
   function answer(r) {
-    if (!r.total) return { text: 'まだ精算する費用がありません', who: '', amount: 0 };
+    if (!r.total && !r.savings.adj.me) return { text: 'まだ精算する費用がありません', who: '', amount: 0 };
     if (r.balance === 0) return { text: '貸し借りはありません', who: '', amount: 0 };
     const [from, to] = r.balance > 0 ? ['wife', 'me'] : ['me', 'wife'];
     return { text: `${name(from)} → ${name(to)} へ`, who: `${name(from)}から${name(to)}へ`, amount: Math.abs(r.balance) };
@@ -92,9 +111,44 @@
       `${name('me')}が払った ${U.yen(r.paid.me)} / ${name('wife')}が払った ${U.yen(r.paid.wife)}`,
       `共通分 ${U.yen(r.byShare.both)}(1人 ${U.yen(Math.round(r.byShare.both / 2))})`,
       `${name('me')}個人 ${U.yen(r.byShare.me)} / ${name('wife')}個人 ${U.yen(r.byShare.wife)}`,
+      savingsText(r.savings),
       a.amount ? `→ ${a.who} ${U.yen(a.amount)}` : `→ ${a.text}`,
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   };
+
+  // 「貯金 108,000円を(自分)が受け取り済み(妻の分 54,000円を差し引き)」
+  function savingsText(sv) {
+    if (!sv.amount) return '';
+    const who = `(${name('me')} ${U.yen(Math.round(sv.put.me))}・${name('wife')} ${U.yen(Math.round(sv.put.wife))})`;
+    if (!sv.receiver) return `2人の貯金 ${U.yen(sv.amount)}${who}はまだ受け取っていません(精算には入れていません)`;
+    const o = other(sv.receiver);
+    return `2人の貯金 ${U.yen(sv.amount)}${who}を${name(sv.receiver)}が受け取り済み → ${name(o)}が出した ${U.yen(Math.round(sv.put[o]))} を差し引き`;
+  }
+
+  function openSavings() {
+    const s = st().savings;
+    App.openForm({
+      title: '2人の貯金',
+      fields: [
+        { key: 'split', label: '出し方', type: 'select', full: true, options: [{ value: 'half', label: '2人で半分ずつ' }, { value: 'custom', label: 'それぞれの額を入れる' }] },
+        { key: 'amount', label: '貯金の合計(円)', type: 'number', full: true, placeholder: '例: 108000', showIf: (v) => v.split !== 'custom' },
+        { key: 'me', label: `${name('me')}が出した額(円)`, type: 'number', showIf: (v) => v.split === 'custom' },
+        { key: 'wife', label: `${name('wife')}が出した額(円)`, type: 'number', showIf: (v) => v.split === 'custom' },
+        { key: 'receiver', label: '受け取った人', type: 'select', full: true, options: [{ value: '', label: 'まだ受け取っていない' }].concat(PEOPLE.map((p) => ({ value: p, label: name(p) }))), hint: '受け取った人は、相手が出した分をすでにもらったものとして精算します' },
+      ],
+      values: Object.assign({}, s),
+      submitLabel: '保存',
+      onSubmit: (v) => {
+        st().savings = Object.assign(App.defaultSavings(), v);
+        App.commit();
+      },
+      onDelete: (U.toNum(s.amount) || U.toNum(s.me) || U.toNum(s.wife)) ? () => {
+        st().savings = App.defaultSavings();
+        App.commit();
+        U.toast('貯金の設定を消しました');
+      } : null,
+    });
+  }
 
   function openEdit(id, section) {
     const found = st().extras.find((x) => x.id === id);
@@ -174,13 +228,15 @@
       (shareF === 'all' || l.share === shareF));
     const filtered = payerF !== 'all' || shareF !== 'all';
     const person = (p) => {
-      const diff = Math.round(r.paid[p] - r.owe[p]);
+      const adj = Math.round(r.savings.adj[p]);
+      const diff = Math.round(r.paid[p] - r.owe[p] + r.savings.adj[p]);
       return `
         <div class="settle-person">
           <div class="settle-person-name">👤 ${U.esc(name(p))}</div>
           <dl class="ic-dl">
             <div><dt>払った額</dt><dd>${U.yen(r.paid[p])}</dd></div>
             <div><dt>負担する額</dt><dd>${U.yen(Math.round(r.owe[p]))}</dd></div>
+            ${adj ? `<div><dt>貯金の受け取り</dt><dd>${adj > 0 ? '+' : ''}${U.yen(adj)}</dd></div>` : ''}
             <div><dt>差額</dt><dd class="${diff < 0 ? 'sv-over' : ''}">${diff > 0 ? '+' : ''}${U.yen(diff)}</dd></div>
           </dl>
         </div>`;
@@ -203,6 +259,14 @@
           <span class="spacer"></span>
           <button type="button" class="btn btn-small btn-ai" data-act="share">📤 結果を送る</button>
         </div>
+      </section>
+      <section class="card settle-savings">
+        <div class="settle-main">
+          <h2 class="card-title" style="margin:0">🐷 2人の貯金</h2>
+          ${r.savings.amount ? `<div class="settle-amount">${U.yen(r.savings.amount)}</div>` : ''}
+        </div>
+        <p class="note" style="margin:6px 0 0">${r.savings.amount ? U.esc(savingsText(r.savings)) : '旅行のために2人で貯めていたお金があれば設定してください。受け取った人の分を精算に反映します。'}</p>
+        <div class="ic-foot"><span class="spacer"></span><button type="button" class="btn btn-small" data-act="savings">${r.savings.amount ? '✎ 貯金を編集' : '＋ 貯金を設定'}</button></div>
       </section>
       <div class="banner">💡 交通・宿泊の金額は各タブからそのまま取り込みます。追加でかかった費用は各欄の「＋」から追加してください。このページはしおりには載りません。</div>
       <div class="seg-row">
@@ -247,6 +311,7 @@
       if (!b) return;
       const act = b.dataset.act;
       if (act === 'add') openEdit(null, b.dataset.section);
+      if (act === 'savings') openSavings();
       if (act === 'edit') openEdit(b.dataset.id);
       if (act === 'src-edit') App.modules[b.dataset.mod].edit(b.dataset.id);
       if (act === 'del') {
