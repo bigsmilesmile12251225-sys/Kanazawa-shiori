@@ -16,6 +16,8 @@
     { key: 'other', label: 'その他', icon: '🧾', from: '', add: '＋ その他の費用(食事・入場料など)', ph: '例: 21世紀美術館の入場料' },
   ];
   const PEOPLE = ['me', 'wife'];
+  const PAYERS = ['me', 'wife', 'each']; // each = 各自で払った(精算には含めない)
+  const payerLabel = (key) => (key === 'each' ? '各自' : App.giverLabel(key));
   const SHARES = ['both', 'me', 'wife'];
 
   const st = () => App.data.settlement;
@@ -74,12 +76,14 @@
 
   // 払った額・負担する額・貸し借り(balance > 0 なら 妻 → 自分 へ払う)。貯金の受け取りも差し引く
   M.calc = (lines) => {
-    const r = { total: 0, paid: { me: 0, wife: 0 }, owe: { me: 0, wife: 0 }, byShare: { both: 0, me: 0, wife: 0 }, noPayer: 0, noAmount: 0 };
+    const r = { total: 0, each: 0, paid: { me: 0, wife: 0 }, owe: { me: 0, wife: 0 }, byShare: { both: 0, me: 0, wife: 0 }, noPayer: 0, noAmount: 0 };
     lines.forEach((l) => {
       const a = U.toNum(l.amount);
       if (!a) { r.noAmount++; return; }
       if (!l.payer) { r.noPayer++; return; }
       r.total += a;
+      // 各自で払った分は合計にだけ入れ、貸し借りの計算には入れない
+      if (l.payer === 'each') { r.each += a; return; }
       r.paid[l.payer] += a;
       r.byShare[l.share] += a;
       if (l.share === 'both') {
@@ -111,6 +115,7 @@
       `${name('me')}が払った ${U.yen(r.paid.me)} / ${name('wife')}が払った ${U.yen(r.paid.wife)}`,
       `共通分 ${U.yen(r.byShare.both)}(1人 ${U.yen(Math.round(r.byShare.both / 2))})`,
       `${name('me')}個人 ${U.yen(r.byShare.me)} / ${name('wife')}個人 ${U.yen(r.byShare.wife)}`,
+      r.each ? `各自で払った分 ${U.yen(r.each)}(精算には含めない)` : '',
       savingsText(r.savings),
       a.amount ? `→ ${a.who} ${U.yen(a.amount)}` : `→ ${a.text}`,
     ].filter(Boolean).join('\n');
@@ -152,7 +157,7 @@
 
   function openEdit(id, section) {
     const found = st().extras.find((x) => x.id === id);
-    const filterPayer = PEOPLE.includes(App.ui.settlePayer) ? App.ui.settlePayer : '';
+    const filterPayer = PAYERS.includes(App.ui.settlePayer) ? App.ui.settlePayer : '';
     App.openForm({
       title: found ? '追加費用を編集' : '追加費用を追加',
       fields: [
@@ -160,8 +165,8 @@
         { key: 'day', label: '日にち', type: 'day', allowNone: true },
         { key: 'title', label: '内容', type: 'text', required: true, full: true, placeholder: (SECTIONS.find((s) => s.key === (found ? found.category : section)) || SECTIONS[2]).ph },
         { key: 'amount', label: '金額(円)', type: 'number', required: true },
-        { key: 'payer', label: '払った人', type: 'select', options: [{ value: '', label: '未設定' }].concat(PEOPLE.map((p) => ({ value: p, label: name(p) }))) },
-        { key: 'share', label: '負担', type: 'select', options: SHARES.map((s) => ({ value: s, label: shareLabel(s) })), hint: '共通は2人で半分ずつ、個人はその人が全額負担します' },
+        { key: 'payer', label: '払った人', type: 'select', options: [{ value: '', label: '未設定' }].concat(PAYERS.map((p) => ({ value: p, label: payerLabel(p) }))), hint: '「各自」は合計にだけ入り、精算には含めません' },
+        { key: 'share', label: '負担', type: 'select', options: SHARES.map((s) => ({ value: s, label: shareLabel(s) })), hint: '共通は2人で半分ずつ、個人はその人が全額負担します', showIf: (v) => v.payer !== 'each' },
         { key: 'memo', label: 'メモ', type: 'textarea', full: true },
       ],
       values: found || Object.assign({}, App.DEF.extra, { category: section || 'other', payer: filterPayer }),
@@ -202,9 +207,11 @@
         </div>
         ${warn ? `<div class="settle-warn">⚠ ${warn}</div>` : ''}
         <div class="settle-ctrl">
-          <div class="settle-ctrl-row"><span class="settle-label">払った人</span><div class="seg seg-sm">${segBtns(l, 'payer', PEOPLE, name)}</div></div>
-          <div class="settle-ctrl-row"><span class="settle-label">負担</span><div class="seg seg-sm">${segBtns(l, 'share', SHARES, shareLabel)}</div>
-            ${l.share === 'both' && a ? `<span class="settle-half">1人 ${U.yen(Math.round(a / 2))}</span>` : ''}</div>
+          <div class="settle-ctrl-row"><span class="settle-label">払った人</span><div class="seg seg-sm">${segBtns(l, 'payer', PAYERS, payerLabel)}</div></div>
+          ${l.payer === 'each'
+            ? '<div class="settle-ctrl-row"><span class="settle-label">負担</span><span class="settle-half">各自で支払い(精算には含めません)</span></div>'
+            : `<div class="settle-ctrl-row"><span class="settle-label">負担</span><div class="seg seg-sm">${segBtns(l, 'share', SHARES, shareLabel)}</div>
+            ${l.share === 'both' && a ? `<span class="settle-half">1人 ${U.yen(Math.round(a / 2))}</span>` : ''}</div>`}
         </div>
         ${l.memo ? `<div class="ic-memo">${App.memoHtml(l.memo, l.id)}</div>` : ''}
         <div class="ic-foot">
@@ -221,11 +228,11 @@
     const all = M.lines();
     const r = M.calc(all);
     const ans = answer(r);
-    const payerF = ['me', 'wife', 'none'].includes(App.ui.settlePayer) ? App.ui.settlePayer : 'all';
+    const payerF = ['me', 'wife', 'each', 'none'].includes(App.ui.settlePayer) ? App.ui.settlePayer : 'all';
     const shareF = SHARES.includes(App.ui.settleShare) ? App.ui.settleShare : 'all';
     const shown = all.filter((l) =>
       (payerF === 'all' || (payerF === 'none' ? !l.payer : l.payer === payerF)) &&
-      (shareF === 'all' || l.share === shareF));
+      (shareF === 'all' || (l.payer !== 'each' && l.share === shareF)));
     const filtered = payerF !== 'all' || shareF !== 'all';
     const person = (p) => {
       const adj = Math.round(r.savings.adj[p]);
@@ -252,7 +259,8 @@
           ${ans.amount ? `<span class="settle-answer-amount">${U.yen(ans.amount)}</span>` : ''}
         </div>
         <div class="settle-people">${person('me')}${person('wife')}</div>
-        <p class="note" style="margin:10px 0 0">合計 ${U.yen(r.total)}(共通分 ${U.yen(r.byShare.both)} / ${U.esc(name('me'))}個人 ${U.yen(r.byShare.me)} / ${U.esc(name('wife'))}個人 ${U.yen(r.byShare.wife)})。1円未満は四捨五入。</p>
+        <p class="note" style="margin:10px 0 0">合計 ${U.yen(r.total)}(共通分 ${U.yen(r.byShare.both)} / ${U.esc(name('me'))}個人 ${U.yen(r.byShare.me)} / ${U.esc(name('wife'))}個人 ${U.yen(r.byShare.wife)}${r.each ? ` / 各自 ${U.yen(r.each)}` : ''})。1円未満は四捨五入。</p>
+        ${r.each ? `<p class="note" style="margin:4px 0 0">👥 各自で払った分 ${U.yen(r.each)} は合計にだけ入れ、精算には含めていません。</p>` : ''}
         ${r.noPayer || r.noAmount ? `<p class="settle-warn" style="margin-top:8px">⚠ ${[r.noPayer ? `払った人が未設定の費用が${r.noPayer}件` : '', r.noAmount ? `金額が未入力の費用が${r.noAmount}件` : ''].filter(Boolean).join('、')}あります(計算に入っていません)</p>` : ''}
         <div class="ic-foot">
           <label class="check-big"><input type="checkbox" data-act="done"${st().done ? ' checked' : ''}>精算済み</label>
@@ -271,7 +279,7 @@
       <div class="banner">💡 交通・宿泊の金額は各タブからそのまま取り込みます。追加でかかった費用は各欄の「＋」から追加してください。このページはしおりには載りません。</div>
       <div class="seg-row">
         <div class="seg" role="group" aria-label="払った人で絞り込み">
-          ${seg('payer', payerF, [['all', '全員'], ['me', `${name('me')}が払った`], ['wife', `${name('wife')}が払った`], ['none', '未設定']])}
+          ${seg('payer', payerF, [['all', '全員'], ['me', `${name('me')}が払った`], ['wife', `${name('wife')}が払った`], ['each', '各自'], ['none', '未設定']])}
         </div>
         <div class="seg" role="group" aria-label="負担で絞り込み">
           ${seg('share', shareF, [['all', 'すべて'], ['both', '共通分'], ['me', `${name('me')}個人`], ['wife', `${name('wife')}個人`]])}
