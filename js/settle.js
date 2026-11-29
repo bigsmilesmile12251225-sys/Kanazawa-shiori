@@ -1,6 +1,6 @@
 /* ⑧ 精算: 旅行のあとで、だれがいくら払ったかをまとめ、2人の貸し借りを計算する
  *
- * - 交通・宿泊の金額は各タブからそのまま取り込む(金額を直すときは元のタブで)
+ * - 交通・宿泊・お土産(実際の金額があるもの)の金額は各タブからそのまま取り込む(金額を直すときは元のタブで)
  * - 追加費用は「交通」「宿泊」「その他」の各欄に、このページで追加する
  * - 各費用に「払った人(自分/妻)」と「負担(共通=折半 / 自分 / 妻)」を付ける
  * - しおりには載せない
@@ -13,8 +13,11 @@
   const SECTIONS = [
     { key: 'transport', label: '交通', icon: '🚄', from: '交通タブから', add: '＋ 交通の追加費用', ph: '例: タクシー(金沢駅→宿)' },
     { key: 'hotel', label: '宿泊', icon: '🏨', from: '宿・食事タブから', add: '＋ 宿泊の追加費用', ph: '例: 入湯税、追加の飲み物' },
+    { key: 'souvenir', label: 'お土産', icon: '🎁', from: 'お土産タブから', add: '', ph: '' }, // 追加はお土産タブで
     { key: 'other', label: 'その他', icon: '🧾', from: '', add: '＋ その他の費用(食事・入場料など)', ph: '例: 21世紀美術館の入場料' },
   ];
+  const OTHER = SECTIONS.find((s) => s.key === 'other');
+  const EXTRA_SECTIONS = SECTIONS.filter((s) => s.add); // 追加費用を入れられる欄
   const PEOPLE = ['me', 'wife'];
   const PAYERS = ['me', 'wife', 'each']; // each = 各自で払った(精算には含めない)
   const payerLabel = (key) => (key === 'each' ? '各自' : App.giverLabel(key));
@@ -23,7 +26,12 @@
   const st = () => App.data.settlement;
   const name = (key) => App.giverLabel(key);
   const shareLabel = (key) => (key === 'both' ? '共通(折半)' : `${name(key)}個人`);
-  const tracedOf = (id) => st().traced[id] || { payer: '', share: 'both' };
+  // お土産の負担は、まだ選んでいなければ「だれのお土産」(共通/自分/妻)に合わせる
+  const defaultShare = (id) => {
+    const s = App.data.souvenirs.find((x) => x.id === id);
+    return s && SHARES.includes(s.giver) ? s.giver : 'both';
+  };
+  const tracedOf = (id) => st().traced[id] || { payer: '', share: defaultShare(id) };
 
   // 精算の対象になる費用をすべて並べる(交通 → 宿泊 → 追加費用)
   M.lines = () => {
@@ -44,6 +52,16 @@
         id: h.id, kind: 'traced', mod: 'stay', section: 'hotel',
         title: h.name, sub: App.modules.stay.nightsLabel(h.nights),
         amount: h.price, payer: s.payer, share: s.share, memo: '',
+      });
+    });
+    // お土産は「実際の金額」が入っているものだけ取り込む
+    d.souvenirs.filter((s) => U.toNum(s.actual)).forEach((sv) => {
+      const s = tracedOf(sv.id);
+      lines.push({
+        id: sv.id, kind: 'traced', mod: 'souvenir', section: 'souvenir',
+        title: sv.item,
+        sub: [sv.category === 'ours' ? '自分たち用' : (sv.recipient ? `${sv.recipient}へ` : ''), `👤 ${App.giverLabel(sv.giver)}のお土産`].filter(Boolean).join(' ・ '),
+        amount: sv.actual, payer: s.payer, share: s.share, memo: '',
       });
     });
     st().extras.forEach((x) => {
@@ -161,9 +179,9 @@
     App.openForm({
       title: found ? '追加費用を編集' : '追加費用を追加',
       fields: [
-        { key: 'category', label: '区分', type: 'select', options: SECTIONS.map((s) => ({ value: s.key, label: `${s.icon} ${s.label}` })) },
+        { key: 'category', label: '区分', type: 'select', options: EXTRA_SECTIONS.map((s) => ({ value: s.key, label: `${s.icon} ${s.label}` })) },
         { key: 'day', label: '日にち', type: 'day', allowNone: true },
-        { key: 'title', label: '内容', type: 'text', required: true, full: true, placeholder: (SECTIONS.find((s) => s.key === (found ? found.category : section)) || SECTIONS[2]).ph },
+        { key: 'title', label: '内容', type: 'text', required: true, full: true, placeholder: (EXTRA_SECTIONS.find((s) => s.key === (found ? found.category : section)) || OTHER).ph },
         { key: 'amount', label: '金額(円)', type: 'number', required: true },
         { key: 'payer', label: '払った人', type: 'select', options: [{ value: '', label: '未設定' }].concat(PAYERS.map((p) => ({ value: p, label: payerLabel(p) }))), hint: '「各自」は合計にだけ入り、精算には含めません' },
         { key: 'share', label: '負担', type: 'select', options: SHARES.map((s) => ({ value: s, label: shareLabel(s) })), hint: '共通は2人で半分ずつ、個人はその人が全額負担します', showIf: (v) => v.payer !== 'each' },
@@ -192,7 +210,7 @@
     `<button type="button" class="${l[field] === k ? 'on' : ''}" data-set="${field}" data-v="${k}" data-id="${l.id}" data-kind="${l.kind}" aria-pressed="${l[field] === k}">${U.esc(label(k))}</button>`).join('');
 
   function rowHtml(l) {
-    const sec = SECTIONS.find((s) => s.key === l.section) || SECTIONS[2];
+    const sec = SECTIONS.find((s) => s.key === l.section) || OTHER;
     const a = U.toNum(l.amount);
     const warn = !a ? '金額が入っていません' : !l.payer ? '払った人を選んでください' : '';
     return `
@@ -222,6 +240,14 @@
                <button type="button" class="icon-btn danger" data-act="del" data-id="${l.id}" aria-label="削除">🗑</button>`}
         </div>
       </article>`;
+  }
+
+  // お土産欄の説明(実額が未入力のものは取り込んでいない)
+  function souvenirNote() {
+    const all = App.data.souvenirs.length;
+    const skipped = App.data.souvenirs.filter((s) => !U.toNum(s.actual)).length;
+    if (!all) return '<p class="note">お土産タブに登録したお土産のうち、「実際の金額」が入っているものをここに取り込みます。</p>';
+    return `<p class="note">お土産タブで「実際の金額」が入っているものだけを取り込みます。負担は「だれのお土産」に合わせて最初に入ります。${skipped ? `(実際の金額が未入力の${skipped}件は入れていません)` : ''}</p>`;
   }
 
   M.render = (el) => {
@@ -276,7 +302,7 @@
         <p class="note" style="margin:6px 0 0">${r.savings.amount ? U.esc(savingsText(r.savings)) : '旅行のために2人で貯めていたお金があれば設定してください。受け取った人の分を精算に反映します。'}</p>
         <div class="ic-foot"><span class="spacer"></span><button type="button" class="btn btn-small" data-act="savings">${r.savings.amount ? '✎ 貯金を編集' : '＋ 貯金を設定'}</button></div>
       </section>
-      <div class="banner">💡 交通・宿泊の金額は各タブからそのまま取り込みます。追加でかかった費用は各欄の「＋」から追加してください。このページはしおりには載りません。</div>
+      <div class="banner">💡 交通・宿泊・お土産(実際の金額)は各タブからそのまま取り込みます。追加でかかった費用は各欄の「＋」から追加してください。このページはしおりには載りません。</div>
       <div class="seg-row">
         <div class="seg" role="group" aria-label="払った人で絞り込み">
           ${seg('payer', payerF, [['all', '全員'], ['me', `${name('me')}が払った`], ['wife', `${name('wife')}が払った`], ['each', '各自'], ['none', '未設定']])}
@@ -292,7 +318,8 @@
         return `
           <h2 class="section-title">${sec.icon} ${sec.label} <span class="count">${ls.length}件・${U.yen(sub)}</span></h2>
           ${ls.length ? `<div class="list">${ls.map(rowHtml).join('')}</div>` : ''}
-          <button type="button" class="btn btn-add" data-act="add" data-section="${sec.key}">${sec.add}</button>`;
+          ${sec.key === 'souvenir' ? souvenirNote() : ''}
+          ${sec.add ? `<button type="button" class="btn btn-add" data-act="add" data-section="${sec.key}">${sec.add}</button>` : ''}`;
       }).join('')}`;
   };
 
@@ -309,7 +336,7 @@
       if (s) {
         const { id, kind, set, v } = s.dataset;
         const target = kind === 'traced'
-          ? (st().traced[id] = st().traced[id] || { payer: '', share: 'both' })
+          ? (st().traced[id] = st().traced[id] || { payer: '', share: defaultShare(id) })
           : st().extras.find((x) => x.id === id);
         if (!target) return;
         target[set] = v;
