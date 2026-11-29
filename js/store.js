@@ -155,17 +155,19 @@
     }
     const st = raw.settlement && typeof raw.settlement === 'object' ? raw.settlement : {};
     const payerOk = (v) => (['me', 'wife'].includes(v) ? v : '');
+    // 費用の「払った人」は 各自(each)も選べる(精算には含めず、合計だけに入れる)
+    const expensePayerOk = (v) => (v === 'each' ? v : payerOk(v));
     const shareOk = (v) => (App.GIVER_KEYS.includes(v) ? v : 'both');
     if (st.traced && typeof st.traced === 'object') {
       Object.keys(st.traced).forEach((k) => {
         const t = st.traced[k] || {};
-        d.settlement.traced[k] = { payer: payerOk(t.payer), share: shareOk(t.share) };
+        d.settlement.traced[k] = { payer: expensePayerOk(t.payer), share: shareOk(t.share) };
       });
     }
     d.settlement.extras = list(DEF.extra, st.extras).map((x) => Object.assign(x, {
       category: ['transport', 'hotel', 'other'].includes(x.category) ? x.category : 'other',
       day: Number.isInteger(Number(x.day)) && Number(x.day) >= -1 && Number(x.day) <= 2 ? Number(x.day) : -1,
-      payer: payerOk(x.payer),
+      payer: expensePayerOk(x.payer),
       share: shareOk(x.share),
     }));
     const sv = st.savings && typeof st.savings === 'object' ? st.savings : {};
