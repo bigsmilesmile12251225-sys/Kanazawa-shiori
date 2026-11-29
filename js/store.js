@@ -87,6 +87,8 @@
   // 精算の追加費用(category: transport=交通 / hotel=宿泊 / other=その他)
   DEF.extra = { id: '', category: 'other', title: '', day: -1, amount: '', payer: '', share: 'both', memo: '' };
   App.DEF = DEF;
+  // 精算: 2人で貯めていたお金(split: half=折半 / custom=それぞれの額、receiver: 受け取った人)
+  App.defaultSavings = () => ({ amount: '', split: 'half', me: '', wife: '', receiver: '' });
 
   const rec = (def, raw) => {
     const o = Object.assign({}, def);
@@ -117,7 +119,7 @@
     souvenirs: [],
     todoDone: {}, // ⚠️メモから作ったToDoの完了状態 { キー: true }
     // 精算: traced = 交通・宿の各項目の { payer, share }(キーは元の項目のid)、extras = 追加費用
-    settlement: { traced: {}, extras: [], done: false },
+    settlement: { traced: {}, extras: [], savings: App.defaultSavings(), done: false },
     updatedAt: '',
   });
 
@@ -166,6 +168,14 @@
       payer: payerOk(x.payer),
       share: shareOk(x.share),
     }));
+    const sv = st.savings && typeof st.savings === 'object' ? st.savings : {};
+    d.settlement.savings = {
+      amount: sv.amount ?? '',
+      split: sv.split === 'custom' ? 'custom' : 'half',
+      me: sv.me ?? '',
+      wife: sv.wife ?? '',
+      receiver: payerOk(sv.receiver),
+    };
     d.settlement.done = st.done === true;
     d.updatedAt = raw.updatedAt || '';
     return d;
