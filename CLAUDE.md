@@ -55,6 +55,7 @@
 - ユーザーが入力した文字列は必ず `U.esc()` を通してから HTML に入れる。URLは `U.safeUrl()` で http/https だけを許可する。写真は `normalize` で `data:image/...;base64` だけを許可する。
 - `form.elements[name]` ではなく `form.elements.namedItem(name)` を使う(`item` という名前が組み込みメソッドと衝突するため)。
 - しおりのスマホ画像は html2canvas で描くので、CSS grid・`font-variant-numeric`・`attr()` を使わない(flex / block / table で組む)。
+- **スマホ画像に SVG を入れない**(背景の data URI SVG も含む)。iPad / iPhone(Safari系。iOSのChromeも同じ)は SVG を描いたキャンバスの保存を `SecurityError: The operation is insecure.` で拒否する。表紙のイラスト(インラインSVG)は残しているので、拒否されたら `.no-svg` を付けて SVG を外して作り直す(`shiori.js` の `capture`)。
 
 ## データ形式(schema 1)
 
@@ -162,6 +163,7 @@
 - [x] 精算の「払った人」に「各自」を追加(合計には入れ、精算には含めない)(19項目+回帰テスト合格)
 - [x] 精算にお土産を取り込む(実際の金額があるもの。負担の初期値は「だれのお土産」)(16項目+回帰テスト合格)
 - [x] 精算を「🖼 画像で送る」(スマホ用の縦長画像1枚。しおりの画像作成を共用化)
+- [x] iPad で画像作成が「The operation is insecure」で失敗する問題を修正(SVGを使わない+拒否時はSVGを外して作り直し)。iPadの動きを再現したテストで、修正前は失敗・修正後は成功を確認
 - [x] 持ち物の編集モード(区分ごとの「✎ 編集」): ▲▼で並べ替え、名前の修正、区分の移動。編集中かどうかは保存しない(開き直すと通常表示)。しおりの持ち物名から ⚠️ 以降を除く(20項目+回帰テスト合格)
 
 ## 次にやること(アイデア・未着手)
@@ -174,3 +176,4 @@
 - localStorage は端末・ブラウザごとに別々。Safari は7日間ほど使わないと消えることがある → ホーム画面に追加し、JSONでバックアップする。
 - PNG作成にはネット接続が必要(CDN)。
 - 絵文字の見た目は端末のフォントによって変わる。
+- iPad / iPhone で作るスマホ画像では、表紙のイラストと青海波の模様が入らない(上記の SecurityError 対策)。

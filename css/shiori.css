@@ -415,6 +415,12 @@
 .phone .sh-pack { display: block; }
 .phone .sh-pack-col + .sh-pack-col { margin-top: 12px; }
 .phone .sh-k { width: 6.5em; }
+/* スマホ画像では SVG の背景模様(青海波)を使わない。
+   iPad / iPhone(Safari系)は SVG を描いた画像の保存を「The operation is insecure」で拒否するため */
+.shiori.phone .ph-head, .shiori.phone .sh-day-head { background-image: none; }
+/* それでも拒否されたときの作り直し用: SVG(表紙のイラスト)を外す */
+.shiori.phone.no-svg svg, .shiori.phone.no-svg .sh-illust { display: none; }
+
 /* 精算の画像(スマホ用・精算タブから作る) */
 .ss-answer { background: #f8e9e7; border-radius: 12px; padding: 14px 16px; text-align: center; color: #7c2329; }
 .ss-done { display: inline-block; background: #eaf2e3; color: #4f7a3a; border-radius: 999px; padding: 2px 12px; font-size: 13px; font-weight: 700; margin-bottom: 6px; }

@@ -418,11 +418,7 @@
       </div>`;
   }
 
-  async function capture(html2canvas, html) {
-    const area = document.getElementById('capture-area');
-    area.innerHTML = html;
-    const node = area.firstElementChild;
-    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  async function render(html2canvas, node) {
     const w = node.offsetWidth;
     const h = node.offsetHeight;
     const scale = Math.max(1, Math.min(3, Math.floor(Math.sqrt(MAX_PIXELS / (w * h)) * 10) / 10));
@@ -434,9 +430,28 @@
       scrollX: 0,
       scrollY: 0,
     });
-    area.innerHTML = '';
     return new Promise((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('画像に変換できませんでした'))), 'image/png'));
+  }
+
+  const isSecurityError = (err) => err && (err.name === 'SecurityError' || /insecure/i.test(err.message || ''));
+
+  async function capture(html2canvas, html) {
+    const area = document.getElementById('capture-area');
+    area.innerHTML = html;
+    const node = area.firstElementChild;
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    try {
+      return await render(html2canvas, node);
+    } catch (err) {
+      // iPad / iPhone(Safari系)は SVG(表紙のイラストなど)を含むと画像の保存を拒否する
+      // → SVG を外して作り直す
+      if (!isSecurityError(err)) throw err;
+      node.classList.add('no-svg');
+      return await render(html2canvas, node);
+    } finally {
+      area.innerHTML = '';
+    }
   }
 
   async function makeImages(split) {
@@ -472,7 +487,9 @@
       console.error(err);
       busy('');
       document.getElementById('capture-area').innerHTML = '';
-      alert(err.message || '画像の作成に失敗しました');
+      alert(isSecurityError(err)
+        ? 'この端末では画像を作れませんでした(ブラウザの安全機能で止められました)。「PDFで保存」や「文章で送る」をお使いください。'
+        : (err.message || '画像の作成に失敗しました'));
     }
   };
 
